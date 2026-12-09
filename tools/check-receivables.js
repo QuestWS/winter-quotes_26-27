@@ -6,7 +6,7 @@
    on a screen that disagrees with the sheet is worse than no screen, so the
    real builder is RUN here over quotes covering every bucket and every trap:
 
-     UNPAID    priced, nothing paid, no contract          → unpaid, NOT in outstanding
+     UNPAID    priced, nothing paid, no contract          → unpaid, in outstanding (since Dec 2026)
      SIGNED    priced, nothing paid, contract on file     → unpaid, in outstanding
      PART      deposit recorded before `at` existed       → partial
      FULL      paid in full, stamped with at/by           → paid
@@ -135,8 +135,8 @@ for (const batch of [true, false]) {
   if (!by.BROKEN || !near(by.BROKEN.bal, 200)) fail('a row with a broken payload lost its balance');
   else ok('a broken payload still lists from the columns');
   const t = r.totals || {};
-  if (!near(t.outstanding, 600 + 250)) fail('outstanding is ' + t.outstanding + ', expected 850 (deposit or contract only; not-storing excluded)');
-  else ok('outstanding = owing quotes with a deposit or a contract, not-storing left out');
+  if (!near(t.outstanding, 900 + 250 + 600 + 200)) fail('outstanding is ' + t.outstanding + ', expected 1950 (every owing quote; not-storing excluded)');
+  else ok('outstanding = every owing quote, committed or not; not-storing left out');
   if (!near(t.uncommitted, 900 + 200)) fail('uncommitted is ' + t.uncommitted + ', expected 1100');
   else ok('uncommitted = unpaid quotes with no deposit and no contract');
   if (!by.SIGNED || !by.SIGNED.committed || !by.PART || !by.PART.committed || !by.UNPAID || by.UNPAID.committed)

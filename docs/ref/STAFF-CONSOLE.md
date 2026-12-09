@@ -255,10 +255,13 @@ records nothing; a payment or refund is still recorded on the quote.
 - **Not storing this season** is its own bucket and is kept out of
   Outstanding, but money already taken on one stays in Collected and in the
   transaction list.
-- **Outstanding counts committed quotes only** — a deposit (anything paid)
-  or a signed contract on file (Chris, Nov 2026). A priced quote with neither
-  is still listed under Unpaid, tagged *not committed*, and its sum is sent as
-  `totals.uncommitted` for the Unpaid heading — never added to Outstanding.
+- **Outstanding is every balance owed on Unpaid and Partly paid** (Chris,
+  Dec 2026). From Nov 2026 it counted committed quotes only (a deposit or a
+  signed contract); once the Unpaid list had been cleaned up with the bulk
+  *not storing* mark, Chris asked for the rest to count. The not-storing mark
+  is now what keeps a quote out. A quote with no deposit and no contract is
+  still tagged *not committed*, and `totals.uncommitted` is still sent so the
+  Unpaid heading can split the sum — it is no longer subtracted.
 - **Collected** is the net of every ledger entry, refunds included.
 - **The transaction list is capped at the newest 400** (`RECEIVABLES_TX_MAX_`)
   and says so under *All* when there are more.

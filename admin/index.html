@@ -1405,7 +1405,7 @@ text-transform:uppercase;margin-bottom:3px;white-space:normal}
         </div>
       </div>
       <div class="stats">
-        <div class="stat"><div class="v" id="rvOut">—</div><div class="k" title="Balances owed on quotes with a deposit or a signed contract">Outstanding</div></div>
+        <div class="stat"><div class="v" id="rvOut">—</div><div class="k" title="Every balance owed on Unpaid and Partly paid (not-storing quotes left out)">Outstanding</div></div>
         <div class="stat"><div class="v" id="rvIn">—</div><div class="k">Collected</div></div>
         <div class="stat"><div class="v" id="rvCr">—</div><div class="k">Credits due</div></div>
       </div>
@@ -4488,14 +4488,15 @@ function recvView_(tab){
   if(tab==='unpaid'||tab==='partial') list.sort((a,b)=>b.bal-a.bal);
   else if(tab==='credit') list.sort((a,b)=>a.bal-b.bal);
   const sum=list.reduce((s,c)=>s+c.bal,0);
-  /* Outstanding counts committed quotes only (a deposit or a signed contract)
-     — the server decides that and sends both sums. Here, unpaid quotes are
-     all unpaid by definition, so committed means a contract is on file. */
+  /* Outstanding counts every owing quote (Chris, Dec 2026) — the server sends
+     it. The heading still splits Unpaid by whether a contract is on file;
+     unpaid quotes have no deposit by definition, so committed = contract. */
   const nSigned=list.filter(c=>c.committed).length, unc=r.totals.uncommitted||0;
   const head={
     unpaid:`<b>${list.length}</b> quote${list.length===1?'':'s'} with nothing paid yet. `+
-      `<b>${nSigned}</b> ha${nSigned===1?'s':'ve'} a signed contract — <b>${fmt$(sum-unc)}</b>, counted in Outstanding. `+
-      `The other ${list.length-nSigned} (no deposit, no contract) total <b>${fmt$(unc)}</b> and are not counted yet.`+
+      `<b>${fmt$(sum)}</b>, all counted in Outstanding. `+
+      `<b>${nSigned}</b> ha${nSigned===1?'s':'ve'} a signed contract (<b>${fmt$(sum-unc)}</b>); `+
+      `the other ${list.length-nSigned} have no contract yet (<b>${fmt$(unc)}</b>).`+
       (r.unpriced?` ${r.unpriced} unpriced quote${r.unpriced===1?' is':'s are'} left out (no total, nothing to collect).`:''),
     partial:`<b>${list.length}</b> quote${list.length===1?'':'s'} with a deposit or part payment — <b>${fmt$(sum)}</b> still to collect.`,
     paid:`<b>${list.length}</b> quote${list.length===1?'':'s'} paid in full.`,

@@ -9847,16 +9847,19 @@ function storageViewBuild_(opt) {
      outstanding total, because they owe nothing for a season they are
      skipping — but money already taken on one is still money taken, so its
      payments stay in `tx` and in `collected`.
-   - Outstanding counts only COMMITTED quotes — a deposit (anything paid) or
-     a signed contract on file. Chris, Nov 2026: "Outstanding to only reflect
-     balances owed on quotes with deposits and/or contracts." A priced quote
-     with neither is a customer who has not said yes yet; its balance is
-     money hoped for, not owed. It is still listed under Unpaid, flagged, and
-     its sum is sent as `totals.uncommitted` so the heading can say so.
+   - Outstanding is every balance owed on Unpaid and Partly paid. From Nov
+     2026 it counted only COMMITTED quotes (a deposit or a signed contract),
+     while the Unpaid list still held customers who had not said yes. Chris,
+     Dec 2026, once he had bulk-marked those not storing: "now that I've
+     cleaned it up, Outstanding should include the ones left in unpaid." So
+     the not-storing mark is now the one thing that keeps a priced quote out
+     of Outstanding. `committed` stays on each row and `totals.uncommitted`
+     (the part of Outstanding with no deposit and no contract) is still sent,
+     for the Unpaid heading's breakdown — it is not subtracted from anything.
 
    Read-only, on CONSOLE_GET_FNS_, cached like the storage view and dropped by
    the same writes (invalidateStorageView_). `opt.fresh` skips the cache. */
-const RECEIVABLES_V_ = 3;   // 2: outstanding = committed quotes only; 3: `place` on each customer
+const RECEIVABLES_V_ = 4;   // 3: `place` on each customer; 4: outstanding = every owing quote again
 const RECEIVABLES_TX_MAX_ = 400;   // newest first; the count says how many more exist
 
 function adminReceivables(token, opt) {
@@ -9954,13 +9957,13 @@ function receivablesBuild_(opt) {
   customers.sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); });
   const sum = function (list, f) { return list.reduce(function (n, x) { return n + f(x); }, 0); };
   const owing = customers.filter(function (c) { return c.bucket === 'unpaid' || c.bucket === 'partial'; });
-  const isIn = function (c) { return c.committed; }, isOut = function (c) { return !c.committed; };
+  const isOut = function (c) { return !c.committed; };
   const credits = customers.filter(function (c) { return c.bucket === 'credit'; });
   const out = { ok: 1, v: RECEIVABLES_V_, builtAt: new Date().toISOString(),
     totals: {
       billed: sum(customers.filter(function (c) { return c.bucket !== 'notstoring'; }), function (c) { return c.total; }),
       collected: sum(tx, function (t) { return t.amt; }),
-      outstanding: sum(owing.filter(isIn), function (c) { return c.bal; }),
+      outstanding: sum(owing, function (c) { return c.bal; }),
       uncommitted: sum(owing.filter(isOut), function (c) { return c.bal; }),
       credit: sum(credits, function (c) { return -c.bal; })
     },

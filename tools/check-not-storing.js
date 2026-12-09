@@ -241,6 +241,42 @@ console.log('=== adminSetNotStoring ===');
   else ok('each change is in the Activity Log');
 }
 
+/* ============ many at once, from Receivables (Dec 2026) ============ */
+console.log('=== adminSetNotStoringBulk ===');
+{
+  const sh = tab('Inside', QUOTES);
+  const audit = [];
+  const B = new Function('SpreadsheetApp', 'AUDIT', COMMON.concat([
+    decl('NOT_STORING_NOTE_MAX_'), decl('NOT_STORING_BULK_MAX_'), decl('PLACEMENT_STATES_'),
+    fn('placementOf_'), fn('placementStateOf_'),
+    "function requireAuth_(t,p){ if(p!=='keys') throw new Error('wrong permission '+p); return {name:'Chris'}; }",
+    'function auditLog_(w,m){AUDIT.push(m);}',
+    'const SH=SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];',
+    'function findQuoteCtx_(qn){ for (let i=0;i<SH.grid.length;i++){ if(SH.grid[i][COL.QN-1]===qn)',
+    '  return { sh: SH, rowNum: i+2, d: JSON.parse(SH.grid[i][COL.PAYLOAD-1]) }; } return null; }',
+    fn('adminSetNotStoringBulk'), 'return adminSetNotStoringBulk;'
+  ]).join('\n'))(ssOf([sh]), audit);
+  const read = (i) => JSON.parse(sh.grid[i][COL.PAYLOAD - 1]);
+  if (B('t', [], '').ok) fail('an empty selection reported success');
+  const r = B('t', ['plain', 'LAPSED', 'MARKED', 'NOPE', 'PLAIN'], ' at the   lake ');
+  if (!r.ok || r.marked !== 2 || r.already !== 1 || r.failed !== 1) fail('bulk counts wrong: ' + JSON.stringify(r));
+  else ok('marks the unmarked, reports the already-marked and the missing, de-duplicates');
+  if (read(0).notStoring.note !== 'skipping a year') fail('an already-marked quote had its own reason overwritten');
+  else ok('never overwrites a quote already marked this season');
+  if (read(1).notStoring.season !== CUR || read(2).notStoring.note !== 'at the lake') fail('the lapsed/plain quotes were not marked for this season with the tidied reason');
+  else ok('lapsed and plain quotes now marked for this season, reason tidied');
+  if (sh.writes.some(c => c !== COL.PAYLOAD)) fail('bulk wrote a column other than the payload');
+  else ok('payload only');
+  if (audit.length !== 2) fail('expected one Activity Log line per quote marked, got ' + audit.length);
+  else ok('one Activity Log line per quote marked');
+  const many = []; for (let i = 0; i < 41; i++) many.push('Q' + i);
+  if (B('t', many, '').ok) fail('the per-call cap is not enforced');
+  else ok('the per-call cap is enforced');
+  if (!/notStoringBulk: function \(a\) \{ return adminSetNotStoringBulk\(/.test(gas)) fail('notStoringBulk is not routed');
+  else if (/notStoringBulk/.test((gas.match(/const CONSOLE_GET_FNS_ = \{[\s\S]*?\n\};/) || [''])[0])) fail('notStoringBulk is GET-able — a write must never be');
+  else ok('routed as a POST-only write');
+}
+
 /* ============ a customer save keeps it ============ */
 console.log('=== doPost ===');
 {

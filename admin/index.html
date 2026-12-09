@@ -406,6 +406,14 @@ body.walking .toast{bottom:86px}
 /* Receivables: three money figures must fit a phone without pushing the card. */
 #recvCard .stats{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:640px){#recvCard .stat{padding:8px 4px}#recvCard .stat .v{font-size:14px}}
+/* Unpaid: tick boxes and the bulk "not storing" bar. A big tap target — this
+   is ticked with a thumb at the harbor. */
+#recvCard .rvck{display:inline-flex;align-items:center;padding:4px 8px 4px 0;margin:-4px 0;cursor:pointer;vertical-align:middle}
+#recvCard .rvck input,#recvCard .rvbulk input[type=checkbox]{width:20px;height:20px;accent-color:var(--navy);cursor:pointer}
+#recvCard .rvbulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0 8px;padding:8px 10px;
+background:var(--ice);border-radius:8px}
+#recvCard .rvbulk label{display:inline-flex;gap:6px;align-items:center;font-weight:700;color:var(--navy);cursor:pointer}
+#recvCard .rvbulk #rvNsNote{flex:1;min-width:160px;padding:7px 9px;border:1.5px solid var(--line);border-radius:8px;font:inherit}
 @media(max-width:640px){.srow{grid-template-columns:1fr auto}.srow .un{grid-column:1/-1;font-size:12px}}
 /* The customer's own note. Frost, not red or gold: it is something they asked
    for, not a hold and not money, so it must not read like either. */
@@ -4334,6 +4342,82 @@ async function loadReceivables(fresh){
   }catch(e){$('recvBody').innerHTML='<span class="msg err">'+esc(e.message)+'</span>';}
 }
 function setRecvTab(t){ if(!RTAB_LABEL[t])return; RTAB=t; renderReceivables(); }
+/* ---------- Unpaid: flags and bulk "not storing" (Chris, Dec 2026) ----------
+   "Put a flag on any that are in storage or have a signed contract. Also have
+   multi-select check boxes next to each line so I can mass mark boats as
+   'not storing'." The flags come off the server's row (place, contract) —
+   this page decides nothing about where a unit is. The tick boxes appear only
+   for staff who can set the mark on a single quote (`keys`, as the card).
+   A ticked unit that is here, or has a contract, is NAMED in the confirm
+   before anything is sent: that is exactly the boat that must not quietly
+   drop off the reminder and storage lists. */
+const RSEL=new Set();
+const RV_HERE_={pulled:1,dropped:1,stored:1};
+function recvCanBulk_(){ const P=(ME&&ME.perms)||{}; return !!(P.keys||ME&&ME.admin); }
+function recvFlagsHtml_(c,tab){
+  const pt=RV_HERE_[c.place]||(c.place==='pickedup'&&tab!=='unpaid')?placementTag_({placementState:c.place,placementAt:c.placeAt}):'';
+  const ct=tab==='unpaid'&&c.contract?'<span class="taggold">CONTRACT SIGNED</span>':'';
+  return pt+ct;
+}
+function recvFlagWords_(c){
+  const w=[];
+  if(RV_HERE_[c.place]) w.push({pulled:'pulled',dropped:'dropped off',stored:'in storage'}[c.place]);
+  if(c.contract) w.push('contract signed');
+  return w;
+}
+function recvSelSync_(){
+  const vis=recvView_('unpaid').list.map(c=>String(c.qn));
+  [...RSEL].forEach(q=>{ if(vis.indexOf(q)<0) RSEL.delete(q); });
+  const n=RSEL.size, all=$('rvSelAll'), lab=$('rvSelN'), b=$('rvNsBtn');
+  if(lab) lab.textContent=n?n+' ticked':'none ticked';
+  if(b) b.disabled=!n;
+  if(all){ all.checked=!!n&&n===vis.length; all.indeterminate=!!n&&n<vis.length; }
+}
+function recvSel(qn,on){ qn=String(qn); if(on) RSEL.add(qn); else RSEL.delete(qn); recvSelSync_(); }
+function recvSelAll(on){
+  recvView_('unpaid').list.forEach(c=>{ if(on) RSEL.add(String(c.qn)); else RSEL.delete(String(c.qn)); });
+  document.querySelectorAll('#recvBody input.rvSel').forEach(x=>{x.checked=on;});
+  recvSelSync_();
+}
+async function recvMarkNotStoring(){
+  if(!RSEL.size){ toast('Tick at least one quote first.'); return; }
+  const cs=(window._rv&&window._rv.customers)||[];
+  const picked=cs.filter(c=>RSEL.has(String(c.qn)));
+  const flagged=picked.filter(c=>recvFlagWords_(c).length);
+  let ask='Mark '+picked.length+' quote'+(picked.length===1?'':'s')+' NOT STORING this season?\n\n'+
+    'They come off the 9am reminder, send-to-all, the late-fee report and the storage / Harbor Haul Out lists. '+
+    'The quotes stay, and the mark lapses on its own next season.';
+  if(flagged.length){
+    ask+='\n\nCHECK THESE FIRST — '+flagged.length+' of them '+(flagged.length===1?'is':'are')+' flagged:\n'+
+      flagged.slice(0,15).map(c=>'• '+(c.name||'(no name)')+' ('+c.qn+') — '+recvFlagWords_(c).join(', ')).join('\n')+
+      (flagged.length>15?'\n…and '+(flagged.length-15)+' more':'');
+  }
+  if(!confirm(ask)) return;
+  const note=($('rvNsNote')&&$('rvNsNote').value)||'';
+  const b=$('rvNsBtn'); if(b){b.disabled=true;b.textContent='Saving…';}
+  setMsg('rvNsMsg','');
+  /* In chunks, each well under the server's cap and the write clock, so a long
+     list on a phone is several short trips rather than one that times out. */
+  const qns=picked.map(c=>String(c.qn)), CH=15;
+  let marked=0, already=0, failed=[], err='';
+  try{
+    for(let i=0;i<qns.length;i+=CH){
+      const part=qns.slice(i,i+CH);
+      if(b) b.textContent='Saving… '+Math.min(i+CH,qns.length)+' of '+qns.length;
+      const r=await api('notStoringBulk',[part,note]);
+      if(!r||!r.ok){ err=(r&&r.error)||'Could not save that.'; failed=failed.concat(qns.slice(i)); break; }
+      marked+=r.marked||0; already+=r.already||0;
+      (r.results||[]).forEach(x=>{ if(!x.ok){ failed.push(x.qn); } else RSEL.delete(String(x.qn)); });
+    }
+  }catch(e){ err=e.message; }
+  if(b){b.disabled=false;b.textContent='Mark not storing';}
+  window._sg=null;
+  const msg='Marked '+marked+' not storing.'+(already?' '+already+' already were.':'')+
+    (failed.length?' Not saved: '+failed.join(', ')+'.':'')+(err?' '+err:'');
+  toast(marked?'Marked '+marked+' not storing':'Nothing marked');
+  await loadReceivables(true);
+  setMsg('rvNsMsg',msg,!failed.length&&!err);
+}
 function setRecvRange(d){ RRANGE=d; renderReceivables(); }
 function fromRecv(qn){$('recvCard').classList.add('hide');doLookup(qn);window.scrollTo({top:0,behavior:'smooth'});}
 /* A payment recorded since Oct 2026 carries its exact time; an older one only
@@ -4365,26 +4449,36 @@ function renderReceivables(){
     (r.cached?' (saved copy — Refresh for the sheet as it is now)':'')+'.':'';
   if(RTAB==='tx'){ $('recvBody').innerHTML=renderRecvTx_()+`<div class="msg" style="margin-top:8px">${asOf}</div>`; return; }
   const v=recvView_(RTAB), list=v.list, head=v.head;
+  const bulk=RTAB==='unpaid'&&recvCanBulk_()&&list.length;
   const rows=list.map(function(c){
     const owe=c.bal>0.005, cr=c.bal<-0.005;
     const bl=cr?'CREDIT '+fmt$(-c.bal):owe?fmt$(c.bal):'Paid';
     const last=c.lastAt?new Date(c.lastAt).toLocaleDateString():c.lastDate;
     const nc=recvTag_(c,RTAB);
+    const cb=bulk?`<label class="rvck" onclick="event.stopPropagation()"><input type="checkbox" class="rvSel" `+
+      `${RSEL.has(String(c.qn))?'checked ':''}onchange="recvSel('${esc(c.qn)}',this.checked)" `+
+      `aria-label="Select ${esc(c.name||c.qn)}"></label>`:'';
     return `<div class="srow" onclick="fromRecv('${esc(c.qn)}')">
-      <span class="nm">${esc(c.name||'(no name)')}${nc?'<span class="tagmute">'+nc+'</span>':''}</span>
+      <span class="nm">${cb}${esc(c.name||'(no name)')}${recvFlagsHtml_(c,RTAB)}${nc?'<span class="tagmute">'+nc+'</span>':''}</span>
       <span class="un">${esc(c.qn)} · ${esc(c.unit)}${c.ymm?' · '+esc(c.ymm):''} · paid ${fmt$(c.paid)} of ${fmt$(c.total)}`+
       `${last?' · last payment '+esc(last):''}${c.phone?' · '+esc(c.phone):''}</span>
       <span class="bl ${cr||!owe?'paid':'owe'}">${esc(bl)}</span></div>`;
   }).join('');
-  $('recvBody').innerHTML=`<div class="msg" style="margin:0 0 4px">${head}</div>`+
+  const bar=bulk?`<div class="rvbulk"><label><input type="checkbox" id="rvSelAll" onchange="recvSelAll(this.checked)"> Select all</label>`+
+    `<span id="rvSelN" class="msg" style="margin:0"></span>`+
+    `<input id="rvNsNote" maxlength="200" placeholder="Reason (optional) — e.g. skipping a year">`+
+    `<button class="btn navy sm" id="rvNsBtn" onclick="recvMarkNotStoring()" disabled>Mark not storing</button>`+
+    `<span id="rvNsMsg" class="msg" style="margin:0;flex-basis:100%"></span></div>`:'';
+  $('recvBody').innerHTML=`<div class="msg" style="margin:0 0 4px">${head}</div>`+bar+
     (rows||'<div class="msg" style="padding:6px">— nobody in this list —</div>')+
     `<div class="msg" style="margin-top:8px">Tap a row to open the quote.${asOf}</div>`;
+  if(bulk) recvSelSync_();
 }
 /* One customer list and its heading, for the screen AND the printout — so the
    paper can never sort, count or sum differently from what staff just saw. */
 function recvTag_(c,tab){
   return (tab==='partial'||tab==='paid')&&!c.contract?'no contract':
-    tab==='unpaid'?(c.committed?'contract signed':'not committed'):'';
+    tab==='unpaid'&&!c.committed?'not committed':'';
 }
 function recvView_(tab){
   const r=window._rv, cs=r.customers||[];
@@ -4494,7 +4588,7 @@ async function printReceivables(all){
         ${v.list.map(c=>{
           const owe=c.bal>0.005, cr=c.bal<-0.005;
           const last=c.lastAt?new Date(c.lastAt).toLocaleDateString():(c.lastDate||'—');
-          const tag=recvTag_(c,tab);
+          const tag=[recvTag_(c,tab)].concat(tab==='unpaid'?recvFlagWords_(c).map(w=>w.toUpperCase()):[]).filter(Boolean).join(' · ');
           return `<tr>${work?'<td><span class="cb"></span></td>':''}
           <td><span class="yn">${esc(c.name||'(no name)')}</span><br><span class="ysub">${esc(c.qn)}${tag?' · '+esc(tag):''}</span></td>
           <td>${esc(c.unit||'')}${c.ymm?'<br><span class="ysub">'+esc(c.ymm)+'</span>':''}</td>

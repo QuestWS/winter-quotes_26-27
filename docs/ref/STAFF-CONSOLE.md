@@ -274,6 +274,21 @@ records nothing; a payment or refund is still recorded on the quote.
   Collected / Credits line. Black-and-white safe: credits and refunds are
   said in words. Unpaid, Partly paid and Credit due get a tick box and a
   Notes column for working the phone.
+- **Unpaid: flags and bulk "not storing"** (Chris, Dec 2026). Each row on
+  Unpaid is flagged **IN STORAGE** / **PULLED** / **DROPPED OFF** (the
+  Harbor Haul Out placement, sent as `place` on every customer) and
+  **CONTRACT SIGNED** (gold, as elsewhere: signed, nothing paid). The printout
+  says the same in words. Staff with `keys` (the bar for the single
+  not-storing card) get a tick box per row, *Select all*, an optional reason
+  and **Mark not storing**, which calls `notStoringBulk`
+  (`adminSetNotStoringBulk`): the same mark and one Activity Log line per
+  quote, payload only, a POST-only write with a `rid`. It **never overwrites**
+  a quote already marked this season (reported as *already*), and it does
+  not refuse a flagged unit — the confirm **names every ticked quote that is
+  here or has a contract** before anything is sent, and the decision is
+  staff's. Capped at `NOT_STORING_BULK_MAX_` (40) per call; the console sends
+  15 at a time. `receivablesBuild_` primes the row cache so each write finds
+  its row in one trip. `tools/check-not-storing.js` runs the bulk writer.
 
 ## Possible duplicates (console)
 

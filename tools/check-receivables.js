@@ -47,7 +47,7 @@ const near = (a, b) => Math.abs(a - b) < 0.005;
 const CUR = '2026–2027';
 const Q = [
   { qn: 'UNPAID', last: 'Able',  total: 900, pays: [] },
-  { qn: 'SIGNED', last: 'Abbot', total: 250, contract: 1, pays: [] },
+  { qn: 'SIGNED', last: 'Abbot', total: 250, contract: 1, place: 'stored', pays: [] },
   { qn: 'PART',   last: 'Baker', total: 900, pays: [{ amt: 300, method: 'Check #1', date: '9/20/2026' }] },
   { qn: 'FULL',   last: 'Cole',  total: 500, contract: 1,
     pays: [{ amt: 500, method: 'Zelle', date: '10/12/2026', at: '2026-10-12T15:30:00.000Z', by: 'Jeff' }] },
@@ -66,6 +66,7 @@ function row(q) {
   x[COL.TOTAL - 1] = q.total; x[COL.PAID - 1] = paid; x[COL.BAL - 1] = q.total - paid;
   const d = { quoteNo: q.qn, total: q.total, payments: q.pays };
   if (q.contract) d.contractUrl = 'https://drive/x';
+  if (q.place) d.placement = { state: q.place, at: '2026-11-02T15:00:00Z', by: 'Jeff' };
   if (q.ns) d.notStoring = { season: CUR, note: 'skipping', by: 'Chris', at: '2026-10-03T12:00:00Z' };
   x[COL.PAYLOAD - 1] = q.broken ? '{not json' : JSON.stringify(d);
   return x;
@@ -98,6 +99,8 @@ function build(batch) {
     "const STARTED_TAB='Quote Started'; const IMPORT_TAB='Import';",
     fn('isStartedTab_'), fn('isImportTab_'), fn('isOffstageTab_'),
     fn('notStoringActive_'), fn('paymentsTotal_'),
+    decl('PLACEMENT_STATES_'), fn('placementOf_'), fn('placementStateOf_'),
+    'function rememberQuoteRows_(w){ PUT.push("rows:" + w.length); }',
     decl('STORAGE_VIEW_TTL_'), decl('RECEIVABLES_V_'), decl('RECEIVABLES_TX_MAX_'),
     'let _gridsRoute_ = "batch";',
     'function fmtPhone(v){ return v; }',
@@ -152,6 +155,12 @@ for (const batch of [true, false]) {
   if (full.by !== 'Jeff' || !full.at) fail('who/when did not carry through on a stamped payment');
   else ok('a stamped payment carries who recorded it and when');
   if (r._put.indexOf('receivables') < 0) fail('the view was not cached');
+  /* The Unpaid flags (Chris, Dec 2026): where the unit is, from the payload. */
+  if (!by.SIGNED || by.SIGNED.place !== 'stored' || !by.SIGNED.placeAt) fail('a stored unit does not carry place=stored');
+  else if (!by.UNPAID || by.UNPAID.place !== '' || (by.BROKEN && by.BROKEN.place !== '')) fail('an unplaced (or broken) row carries a place');
+  else ok('each customer carries where the unit is (place), for the Unpaid flags');
+  if (r._put.indexOf('rows:8') < 0) fail('the row cache was not primed for every listed quote (' + r._put.join(',') + ')');
+  else ok('the row cache is primed, so the bulk mark finds each row in one trip');
 }
 
 /* The two writers stamp `at` and `by`, and the cache is dropped with the

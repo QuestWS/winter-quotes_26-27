@@ -1697,6 +1697,7 @@ function consoleFns_(p) {
     hho:         function (a) { return adminHho(p.token, a[0], a[1], a[2], a[3]); },
     staffNote:   function (a) { return adminSetStaffNote(p.token, a[0], a[1]); },
     notStoring:  function (a) { return adminSetNotStoring(p.token, a[0], a[1], a[2]); },
+    notStoringBulk: function (a) { return adminSetNotStoringBulk(p.token, a[0], a[1]); },
     hhConfirm:   function (a) { return adminHhConfirm(p.token, a[0], a[1]); },
     hhListInfo:  function (a) { return adminHhListInfo(p.token); },
     /* Replaces the whole Heritage Harbor list tab — a write, so POST only. */
@@ -5930,6 +5931,63 @@ function adminSetNotStoring(token, qn, on, note) {
   return { ok: 1, msg: want ? 'Marked not storing for ' + SEASON.seasonLabel + '.' : 'Mark cleared.',
            notStoring: notStoringOut_(d) };
 }
+/* MANY AT ONCE — the Receivables "Unpaid" list. Chris, Dec 2026: "have
+   multi-select check boxes next to each line so I can mass mark boats as
+   'not storing'". The same mark, the same audit line per quote, the same
+   `keys` bar as the single card; one call so a phone in the harbor makes one
+   trip, not thirty. A write (not on CONSOLE_GET_FNS_), so it carries a rid and
+   a dropped reply is asked about, never re-sent blind.
+
+   It never overwrites: a quote already marked this season keeps its own
+   reason and is reported as `already`. It does not refuse a unit that is in
+   storage or has a contract — the console warns about those by name before
+   sending, and the decision is staff's — but each result says so, so the
+   reply can repeat it. Capped so one call stays well inside Apps Script's
+   time limit; the console sends in chunks under the cap. */
+const NOT_STORING_BULK_MAX_ = 40;
+function adminSetNotStoringBulk(token, qns, note) {
+  const who = requireAuth_(token, 'keys');
+  const list = [];
+  (Array.isArray(qns) ? qns : []).forEach(function (q) {
+    const k = String(q || '').trim().toUpperCase();
+    if (k && list.indexOf(k) < 0) list.push(k);
+  });
+  if (!list.length) return { ok: 0, error: 'Tick at least one quote first.' };
+  if (list.length > NOT_STORING_BULK_MAX_) {
+    return { ok: 0, error: 'At most ' + NOT_STORING_BULK_MAX_ + ' quotes at a time.' };
+  }
+  const txt = String(note === null || note === undefined ? '' : note).replace(/\s+/g, ' ').trim()
+    .slice(0, NOT_STORING_NOTE_MAX_);
+  const at = new Date().toISOString();
+  const results = [];
+  let marked = 0;
+  list.forEach(function (qn) {
+    try {
+      const ctx = findQuoteCtx_(qn);
+      if (!ctx) { results.push({ qn: qn, ok: 0, error: 'Quote not found.' }); return; }
+      const d = ctx.d;
+      if (notStoringActive_(d)) { results.push({ qn: d.quoteNo, ok: 1, already: 1 }); return; }
+      d.notStoring = { season: SEASON.seasonLabel, note: txt, by: who.name, at: at };
+      ctx.sh.getRange(ctx.rowNum, COL.PAYLOAD).setValue(JSON.stringify(d));
+      const place = placementStateOf_(d);
+      auditLog_(who.name, 'Marked ' + d.quoteNo + ' NOT STORING for ' + SEASON.seasonLabel +
+        (txt ? ' — "' + txt + '"' : '') + ' (from Receivables, ' + list.length + ' at once;' +
+        ' no automatic reminders, send-to-all or balance report)' +
+        (place === 'stored' || place === 'pulled' || place === 'dropped'
+          ? ' — unit was ' + PLACEMENT_STATES_[place].label.toLowerCase() : '') +
+        (d.contractUrl ? ' — contract on file' : ''));
+      marked++;
+      results.push({ qn: d.quoteNo, ok: 1 });
+    } catch (e) {
+      results.push({ qn: qn, ok: 0, error: String(e.message || e) });
+    }
+  });
+  const failed = results.filter(function (x) { return !x.ok; }).length;
+  const already = results.filter(function (x) { return x.already; }).length;
+  return { ok: 1, marked: marked, already: already, failed: failed, results: results,
+    msg: 'Marked ' + marked + ' not storing for ' + SEASON.seasonLabel + '.' +
+      (already ? ' ' + already + ' already were.' : '') + (failed ? ' ' + failed + ' could not be saved.' : '') };
+}
 /* What the console is shown. `active` false with a season set is last year's
    mark — shown so nobody wonders, but inert. */
 function notStoringOut_(d) {
@@ -9798,7 +9856,7 @@ function storageViewBuild_(opt) {
 
    Read-only, on CONSOLE_GET_FNS_, cached like the storage view and dropped by
    the same writes (invalidateStorageView_). `opt.fresh` skips the cache. */
-const RECEIVABLES_V_ = 2;   // 2: outstanding = committed quotes only
+const RECEIVABLES_V_ = 3;   // 2: outstanding = committed quotes only; 3: `place` on each customer
 const RECEIVABLES_TX_MAX_ = 400;   // newest first; the count says how many more exist
 
 function adminReceivables(token, opt) {
@@ -9830,6 +9888,7 @@ function receivablesBuild_(opt) {
   const sheets = ss.getSheets().filter(function (sh) { return !isOffstageTab_(sh.getName()); });
   const grids = quoteTabGrids_(ss, sheets, [[1, COL.TOTAL], [COL.PAYLOAD, COL.PAYLOAD]]);
   const customers = [], tx = [];
+  const where = [];   // (quote, tab, row) for the row cache — see below
   let unpriced = 0;
   sheets.forEach(function (sh, si) {
     let head = [], pays = [];
@@ -9847,6 +9906,7 @@ function receivablesBuild_(opt) {
     head.forEach(function (r, i) {
       const qn = r[COL.QN - 1];
       if (!qn) return;
+      where.push({ qn: qn, tab: sh.getName(), row: i + 2 });
       let pd = null;
       try { pd = JSON.parse(pays[i][0] || 'null'); } catch (e) { pd = null; }
       const name = [r[COL.LAST - 1], r[COL.FIRST - 1]].filter(Boolean).join(', ');
@@ -9876,6 +9936,12 @@ function receivablesBuild_(opt) {
         phone: fmtPhone(String(r[COL.PHONE - 1] || '')), email: String(r[COL.EMAIL - 1] || ''),
         total: total, paid: paid, bal: bal, bucket: bucket,
         contract: !!(pd && pd.contractUrl),
+        /* Where the unit is in the season (placementStateOf_): 'pulled',
+           'dropped', 'stored', 'pickedup' or ''. Chris, Dec 2026: the Unpaid
+           list flags a unit that is already here, and one with a contract, so
+           nobody bulk-marks a boat sitting in the building as not storing. */
+        place: pd ? placementStateOf_(pd) : '',
+        placeAt: pd ? String((placementOf_(pd) && placementOf_(pd).at) || '') : '',
         committed: paid > 0.005 || !!(pd && pd.contractUrl), payCount: ledger.length,
         lastDate: lastPay ? String(lastPay.date || '') : '', lastAt: lastPay ? String(lastPay.at || '') : '',
         lastWhen: lastWhen });
@@ -9902,6 +9968,9 @@ function receivablesBuild_(opt) {
     tx: tx.slice(0, RECEIVABLES_TX_MAX_).map(function (t) { delete t.k; return t; }),
     customers: customers };
   cachePutBig_('receivables', JSON.stringify(out), STORAGE_VIEW_TTL_);
+  /* The Unpaid list's bulk "not storing" writes to every ticked quote: prime
+     the row cache so each of those finds its row in one verified trip. */
+  rememberQuoteRows_(where);
   out.reads = grids ? _gridsRoute_ : 'scan';
   out._t = { total: Date.now() - T0 };
   return out;

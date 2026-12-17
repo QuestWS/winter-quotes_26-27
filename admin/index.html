@@ -1469,7 +1469,11 @@ text-transform:uppercase;margin-bottom:3px;white-space:normal}
      page loads and the Apps Script embeds — never a copy. -->
 <script src="../pricing-engine.js"></script>
 <script>
-const API_URL='https://script.google.com/macros/s/AKfycbxv8kqGKXU_4-9TytfWzdrv-QqqmyrYLxRwd8FDfA8b47sX3NlEBNDlIwIHRuQObZbL9w/exec';
+/* The fast front on Quest's server (Dec 2026): repeat reads from a cache, every write passed straight to the Apps
+   Script web app, Sheets still the source of truth. To go back, swap these two lines. The customer pages
+   (index.html, sign.html, finance.html, service-quotes.html) still call Apps Script directly. */
+const API_URL='https://apps.qws.boats/winter/exec';
+// const API_URL='https://script.google.com/macros/s/AKfycbxv8kqGKXU_4-9TytfWzdrv-QqqmyrYLxRwd8FDfA8b47sX3NlEBNDlIwIHRuQObZbL9w/exec';
 let T=localStorage.getItem('qwtok')||'',ME=JSON.parse(localStorage.getItem('qwme')||'null'),QN='',PURL='';
 /* Quote or Invoice for the loaded quote — the same flip docTerm_ applies on
    the page, the PDF and the emails once a payment exists. */

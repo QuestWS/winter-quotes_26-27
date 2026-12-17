@@ -425,7 +425,11 @@ input.txt{width:100%;font-family:var(--body);font-size:16px;padding:11px;border:
    surfaces now ask that question — the console, the printed sheet and this —
    and a copy per surface is a liability rule free to go stale on two of them.
 =========================================================================== */
-const API_URL='https://script.google.com/macros/s/AKfycbxv8kqGKXU_4-9TytfWzdrv-QqqmyrYLxRwd8FDfA8b47sX3NlEBNDlIwIHRuQObZbL9w/exec';
+/* The fast front on Quest's server (Dec 2026): repeat reads from a cache, every write passed straight to the Apps
+   Script web app, Sheets still the source of truth. To go back, swap these two lines. The customer pages
+   (index.html, sign.html, finance.html, service-quotes.html) still call Apps Script directly. */
+const API_URL='https://apps.qws.boats/winter/exec';
+// const API_URL='https://script.google.com/macros/s/AKfycbxv8kqGKXU_4-9TytfWzdrv-QqqmyrYLxRwd8FDfA8b47sX3NlEBNDlIwIHRuQObZbL9w/exec';
 const $=id=>document.getElementById(id);
 /* Same storage keys as the staff console, deliberately: both are served from
    the same origin, so signing in on one signs you in on the other. One PIN
